@@ -1,0 +1,195 @@
+# PIPELINE DEFINITION
+# Name: iris-train-and-promote
+# Inputs:
+#    C: float [Default: 1.0]
+#    min_accuracy: float [Default: 0.9]
+#    model_name: str [Default: 'iris-classifier']
+components:
+  comp-condition-1:
+    dag:
+      tasks:
+        promote:
+          cachingOptions:
+            enableCache: true
+          componentRef:
+            name: comp-promote
+          inputs:
+            parameters:
+              model_name:
+                componentInputParameter: pipelinechannel--model_name
+              run_id:
+                componentInputParameter: pipelinechannel--train-run_id
+              tracking_uri:
+                runtimeValue:
+                  constant: http://mlflow.kubeflow.svc.cluster.local:5000
+          taskInfo:
+            name: promote
+    inputDefinitions:
+      parameters:
+        pipelinechannel--min_accuracy:
+          parameterType: NUMBER_DOUBLE
+        pipelinechannel--model_name:
+          parameterType: STRING
+        pipelinechannel--train-accuracy:
+          parameterType: NUMBER_DOUBLE
+        pipelinechannel--train-run_id:
+          parameterType: STRING
+  comp-promote:
+    executorLabel: exec-promote
+    inputDefinitions:
+      parameters:
+        model_name:
+          parameterType: STRING
+        run_id:
+          parameterType: STRING
+        tracking_uri:
+          parameterType: STRING
+  comp-train:
+    executorLabel: exec-train
+    inputDefinitions:
+      parameters:
+        C:
+          parameterType: NUMBER_DOUBLE
+        tracking_uri:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        accuracy:
+          parameterType: NUMBER_DOUBLE
+        run_id:
+          parameterType: STRING
+deploymentSpec:
+  executors:
+    exec-promote:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - promote
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'mlflow>=2.10,<3'\
+          \  &&  python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef promote(run_id: str, tracking_uri: str, model_name: str):\n \
+          \   import mlflow\n    from mlflow import MlflowClient\n\n    mlflow.set_tracking_uri(tracking_uri)\n\
+          \    result = mlflow.register_model(f\"runs:/{run_id}/model\", model_name)\n\
+          \    MlflowClient().set_registered_model_alias(model_name, \"champion\"\
+          , result.version)\n    print(f\"registered {model_name} version {result.version}\
+          \ as champion\")\n\n"
+        image: python:3.11-slim
+    exec-train:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'mlflow>=2.10,<3'\
+          \ 'scikit-learn'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.18.3' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train(C: float, tracking_uri: str) -> NamedTuple(\"Outputs\"\
+          , [(\"run_id\", str), (\"accuracy\", float)]):\n    import mlflow\n    import\
+          \ mlflow.sklearn\n    from sklearn.datasets import load_iris\n    from sklearn.linear_model\
+          \ import LogisticRegression\n    from sklearn.metrics import accuracy_score\n\
+          \    from sklearn.model_selection import train_test_split\n\n    mlflow.set_tracking_uri(tracking_uri)\n\
+          \    X, y = load_iris(return_X_y=True)\n    X_tr, X_te, y_tr, y_te = train_test_split(X,\
+          \ y, test_size=0.2, random_state=42)\n\n    with mlflow.start_run() as run:\n\
+          \        model = LogisticRegression(C=C, max_iter=500).fit(X_tr, y_tr)\n\
+          \        acc = float(accuracy_score(y_te, model.predict(X_te)))\n      \
+          \  mlflow.log_param(\"C\", C)\n        mlflow.log_metric(\"accuracy\", acc)\n\
+          \        mlflow.sklearn.log_model(model, \"model\")\n        return (run.info.run_id,\
+          \ acc)\n\n"
+        image: python:3.11-slim
+pipelineInfo:
+  name: iris-train-and-promote
+root:
+  dag:
+    tasks:
+      condition-1:
+        componentRef:
+          name: comp-condition-1
+        dependentTasks:
+        - train
+        inputs:
+          parameters:
+            pipelinechannel--min_accuracy:
+              componentInputParameter: min_accuracy
+            pipelinechannel--model_name:
+              componentInputParameter: model_name
+            pipelinechannel--train-accuracy:
+              taskOutputParameter:
+                outputParameterKey: accuracy
+                producerTask: train
+            pipelinechannel--train-run_id:
+              taskOutputParameter:
+                outputParameterKey: run_id
+                producerTask: train
+        taskInfo:
+          name: condition-1
+        triggerPolicy:
+          condition: inputs.parameter_values['pipelinechannel--train-accuracy'] >=
+            inputs.parameter_values['pipelinechannel--min_accuracy']
+      train:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-train
+        inputs:
+          parameters:
+            C:
+              componentInputParameter: C
+            tracking_uri:
+              runtimeValue:
+                constant: http://mlflow.kubeflow.svc.cluster.local:5000
+        taskInfo:
+          name: train
+  inputDefinitions:
+    parameters:
+      C:
+        defaultValue: 1.0
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      min_accuracy:
+        defaultValue: 0.9
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      model_name:
+        defaultValue: iris-classifier
+        isOptional: true
+        parameterType: STRING
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.3
