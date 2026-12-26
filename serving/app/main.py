@@ -34,12 +34,12 @@ class Features(BaseModel):
 
 @app.get("/healthz")
 def healthz():
-    return {"status": "ok", "model_loaded": state["model"] is not None}
+    return {"status": "ok", "model_loaded": state.get("model") is not None}
 
 
 @app.post("/predict")
 def predict(f: Features):
-    model = state["model"]
+    model = state.get("model")
     if model is None:
         raise HTTPException(status_code=503, detail="model not loaded")
     x = [[f.sepal_length, f.sepal_width, f.petal_length, f.petal_width]]
