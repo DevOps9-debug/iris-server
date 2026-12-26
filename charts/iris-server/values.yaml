@@ -1,6 +1,6 @@
 image:
   repository: baga114/iris-server
-  tag: dev
+  tag: d94a7fe37e2a9577113988c8cb57589a78fec94c
   pullPolicy: IfNotPresent
 replicaCount: 1
 service:
