@@ -2,6 +2,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ .Release.Name }}-iris-server
+  labels:
+    app: iris-server
 spec:
   selector:
     app: iris-server
