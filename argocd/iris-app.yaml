@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: iris-server
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/DevOps9-debug/iris-server.git
+    targetRevision: main
+    path: charts/iris-server
+    helm:
+      releaseName: iris
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: iris
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
