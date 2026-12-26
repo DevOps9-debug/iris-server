@@ -1,0 +1,15 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Release.Name }}-iris-server
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: iris-server
+  endpoints:
+    - port: http
+      path: /metrics
+{{- end }}
