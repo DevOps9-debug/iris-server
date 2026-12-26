@@ -1,6 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from prometheus_fastapi_instrumentator import Instrumentator
 
 import joblib
 import uvicorn
@@ -23,7 +24,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="iris-server", lifespan=lifespan)
-
+Instrumentator().instrument(app).expose(app)
 
 class Features(BaseModel):
     sepal_length: float = Field(gt=0)
